@@ -83,7 +83,8 @@ def spesa_testo(items: list[dict], mapping: dict[str, list[str]]) -> str:
 
 def costruisci(adesso: datetime, memoria: Path, sessioni: list[dict], proposte: list[dict], richieste: list[dict],
                diario_ieri: str = "", con_keep: bool = True, calendario: list[dict] | None = None,
-               email: list[dict] | None = None, note: list[str] | None = None) -> str:
+               email: list[dict] | None = None, note: list[str] | None = None,
+               guasti: list[str] | None = None) -> str:
     """Il brief del mattino, nell'ordine voluto da Ema (7/11): calendario, poi i task di oggi, poi cose che
     potrebbe fare dalle liste non urgenti, poi le sessioni Claude che aspettano lui, e per ultime le email
     importanti non lette. HTML per Telegram (grassetti). Ogni blocco è indipendente: un errore in uno non
@@ -92,6 +93,8 @@ def costruisci(adesso: datetime, memoria: Path, sessioni: list[dict], proposte: 
     mesi = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"]
     parts = [f"<b>{giorni[adesso.weekday()]} {adesso.day} {mesi[adesso.month - 1]}</b>"]
     note = list(note or [])
+    if guasti:  # qualcosa che gira da solo si è rotto: in cima, se no non lo vede nessuno
+        parts.append("<b>Non funziona</b>\n" + "\n".join(f"• {esc(g)}" for g in guasti))
 
     # 1. calendario
     if calendario is not None:
