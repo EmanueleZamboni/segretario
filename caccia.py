@@ -9,7 +9,8 @@ Un annuncio è un affare quando: il titolo contiene `deve` (o tutte le parole di
 (oppure, senza `max`, <= `mediana` x la mediana dei prezzi di quella ricerca), non tocca `escludi`, non è un vestito,
 e non è già stato visto. Un giro cerca al massimo `per_giro` termini (a rotazione), una pagina ciascuno, lentamente.
 Vinted (Cloudflare) blocca chi corre: una pagina ogni PAUSA secondi e, se ci blocca, il giro si ferma subito; dopo
-FERMO_DOPO giri bloccati di fila la caccia si ferma da sola e lo dice in stato()."""
+FERMO_DOPO giri bloccati di fila la caccia si ferma da sola, lo dice in stato() e nel riepilogo del mattino (avviso()),
+e riprova una pagina sola al giorno: se Vinted accetta di nuovo il server, riparte senza che nessuno la riattivi."""
 
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -377,10 +378,13 @@ class Caccia:
         """È l'ora di un giro (ogni orario delle regole, una volta al giorno ciascuno)?"""
         r = self.regole()
         s = self._leggi("stato.json", {})
-        if not r or s.get("fermo") or self.in_corso:
+        if not r or self.in_corso:
             return False
         t = self.adesso()
         fatti = s.get("orari_fatti", {})
+        if s.get("fermo"):  # ferma per i blocchi: un tentativo al giorno (se è ancora bloccata, una pagina sola)
+            oggi = t.strftime("%Y-%m-%d")
+            return bool(r["orari"]) and t.strftime("%H:%M") >= min(r["orari"]) and oggi not in fatti.values()
         for o in r["orari"]:
             if t.strftime("%H:%M") >= o and fatti.get(o) != t.strftime("%Y-%m-%d"):
                 return True
@@ -437,7 +441,12 @@ class Caccia:
             self._scrivi("visti.json", visti_d)
             bloccato = esito.startswith("bloccato")
             s["bloccati_di_fila"] = s.get("bloccati_di_fila", 0) + 1 if bloccato else 0
-            if s["bloccati_di_fila"] >= FERMO_DOPO:
+            if not bloccato:
+                s.pop("fermo", None)
+                s.pop("bloccata_dal", None)
+            else:
+                s.setdefault("bloccata_dal", t.strftime("%Y-%m-%d %H:%M"))
+            if s["bloccati_di_fila"] >= FERMO_DOPO and not s.get("fermo"):
                 s["fermo"] = f"Vinted ha rifiutato il server {FERMO_DOPO} giri di fila: caccia ferma ({t:%Y-%m-%d %H:%M})"
             s["ultimo_giro"] = {"quando": t.strftime("%Y-%m-%d %H:%M"), "manuale": manuale, "esito": esito,
                                 "cercati": cercati, "di": len(turno), "annunci_letti": letti, "trovati": len(trovati),
@@ -452,6 +461,26 @@ class Caccia:
             return {**s["ultimo_giro"], "lista": trovati}
         finally:
             self.in_corso = False
+
+    def avviso(self) -> str | None:
+        """Una riga per il riepilogo del mattino se la caccia non sta lavorando; None se va tutto bene.
+        (Ema 21/12: ferma tre giorni senza che nessuno glielo dicesse.)"""
+        r, s = self.regole(), self._leggi("stato.json", {})
+        if not r or not r["orari"]:
+            return None
+        g = s.get("ultimo_giro")
+        if not g:
+            return None
+        quando = datetime.strptime(g["quando"], "%Y-%m-%d %H:%M")
+        if g["esito"].startswith("bloccato"):
+            dal = datetime.strptime(s.get("bloccata_dal") or g["quando"], "%Y-%m-%d %H:%M")
+            come = "riprovo una volta al giorno" if s.get("fermo") else "riprovo al prossimo giro"
+            return f"Caccia Vinted ferma dal {dal:%d/%m alle %H:%M}: Vinted blocca il server ({come})."
+        if g["esito"] != "ok" and not g.get("annunci_letti"):
+            return f"Caccia Vinted: l'ultimo giro ({quando:%d/%m %H:%M}) non ha letto niente. {g['esito'][:100]}"
+        if self.adesso().replace(tzinfo=None) - quando > timedelta(hours=26):
+            return f"Caccia Vinted: nessun giro dal {quando:%d/%m alle %H:%M}, qualcosa non va."
+        return None
 
     def segna(self, **campi) -> None:
         """Aggiorna qualche campo dello stato (None = toglilo)."""

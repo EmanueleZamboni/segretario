@@ -1623,7 +1623,15 @@ def _brief_testo() -> str:
             email = fonti.email_non_lette(db, t)
         except Exception as err:  # noqa: BLE001
             note.append(f"email non lette: {str(err)[:80]}")
-    return brief_mod.costruisci(t, MEMORIA, sess, props, reqs, calendario=calendario, email=email, note=note)
+    guasti: list[str] = []
+    try:
+        avviso = CACCIA.avviso()
+        if avviso:
+            guasti.append(avviso)
+    except Exception as err:  # noqa: BLE001
+        note.append(f"caccia Vinted: stato non letto ({str(err)[:80]})")
+    return brief_mod.costruisci(t, MEMORIA, sess, props, reqs, calendario=calendario, email=email, note=note,
+                                 guasti=guasti)
 
 
 def _spesa_testo() -> str:

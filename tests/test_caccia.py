@@ -163,7 +163,34 @@ def main():
     st = c.stato()
     ok(st["attiva"] is False and "fermo" in st, st)
     ora["t"] = datetime(2026, 11, 19, 9, 1)
-    ok(not c.dovuto(), "ferma: niente giri automatici")
+    ok("bloccata_dal" in st and "2026" not in c.avviso() and "blocca il server" in c.avviso(), c.avviso())
+    ora["t"] = datetime(2026, 11, 19, 8, 59)
+    ok(not c.dovuto(), "ferma: prima del primo orario non riprova")
+    ora["t"] = datetime(2026, 11, 19, 9, 1)
+    ok(c.dovuto(), "ferma: un tentativo al giorno")
+    n_prima, dal = len(CHIAMATE), st["bloccata_dal"]
+    c.giro()
+    ok(len(CHIAMATE) - n_prima == 1 and not c.dovuto(), "il tentativo è una pagina sola")
+    ora["t"] = datetime(2026, 11, 19, 21, 1)
+    ok(not c.dovuto(), "ferma: niente secondo tentativo lo stesso giorno")
+    ok(c.stato()["bloccata_dal"] == dal and c.stato()["fermo"] == st["fermo"], "la data del primo blocco resta")
+    import server as srv
+    vecchia, srv.CACCIA = srv.CACCIA, c
+    ok("Non funziona" in srv._brief_testo() and "Caccia Vinted ferma" in srv._brief_testo(), "avviso nel riepilogo")
+    MODO["blocca"] = False
+    ora["t"] = datetime(2026, 11, 20, 9, 1)
+    ok(c.dovuto(), "il giorno dopo riprova")
+    c.giro()
+    ok(c.stato()["attiva"] and "fermo" not in c.stato() and c.avviso() is None, "sbloccata: riparte da sola")
+    ok("Non funziona" not in srv._brief_testo(), "niente avviso quando funziona")
+    srv.CACCIA = vecchia
+    ora["t"] = datetime(2026, 11, 21, 12, 0)
+    ok("nessun giro dal" in (c.avviso() or ""), "giri spariti: va detto")
+    MODO["blocca"] = True
+    for g in range(3):
+        c.giro(manuale=True)
+    ok(not c.dovuto(), "ferma di nuovo")
+    ora["t"] = datetime(2026, 11, 22, 9, 1)
     c.riattiva()
     MODO["blocca"] = False
     ok(c.dovuto() and c.stato()["attiva"], "riattivata")
