@@ -57,7 +57,7 @@ def main():
     assert q["filter"] == ["deliveryCountry:IT,itemLocationRegion:EUROPEAN_UNION,price:[..60],priceCurrency:EUR"], q
     assert CHIAMATE[1][1]["X-EBAY-C-MARKETPLACE-ID"] == "EBAY_IT" and "price:" not in CHIAMATE[2][0]
     # senza chiavi: spenta, e lo stato lo dice
-    assert len(server._cacce()) == 1 and "mancano le chiavi" in server.caccia_stato()["ebay"]["motivo"]
+    assert len(server._cacce()) == 2 and "mancano le chiavi" in server.caccia_stato()["ebay"]["motivo"]
     # con le chiavi: usa le regole di Vinted, trova solo quella sotto il tetto col totale (73 > 60 no)
     os.environ.update({"EBAY_CLIENT_ID": "id", "EBAY_CLIENT_SECRET": "segretissimo"})
     server.caccia_regole(json.dumps({"ricerche": [{"cerca": "ccd-tr918", "max": 60, "vale": 120, "nome": "TR918"}],
@@ -65,7 +65,7 @@ def main():
     c = server.CACCIA_EBAY
     ora = {"t": datetime(2026, 12, 22, 8, 1)}
     c.adesso, c.vinted_factory = (lambda: ora["t"]), (lambda: ebay.Ebay(pausa=0, apri=finto))
-    assert len(server._cacce()) == 2 and c.dovuto()
+    assert len(server._cacce()) == 3 and c.dovuto()
     r = c.giro()
     assert r["esito"] == "ok" and [x["id"] for x in r["lista"]] == [1], r
     m = caccia.messaggio(r["lista"], c.nome)

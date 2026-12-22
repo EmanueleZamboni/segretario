@@ -51,6 +51,7 @@ import remoti
 import backup as backup_mod
 import caccia as caccia_mod
 import ebay as ebay_mod
+import subito as subito_mod
 import drive as drive_mod
 
 DATA = Path(os.environ.get("SEGRETARIO_DATA", "/data"))
@@ -1038,10 +1039,11 @@ def notify(testo: str) -> dict:
 CACCIA = caccia_mod.Caccia(DATA / "caccia", now)
 # eBay: stesse regole e stessi orari, API ufficiale. Spenta finché le due chiavi non sono nelle Impostazioni.
 CACCIA_EBAY = caccia_mod.Caccia(DATA / "caccia-ebay", now, ebay_mod.Ebay, nome="eBay", regole_di=CACCIA)
+CACCIA_SUBITO = caccia_mod.Caccia(DATA / "caccia-subito", now, subito_mod.Subito, nome="Subito", regole_di=CACCIA)
 
 
 def _cacce() -> list:
-    return [CACCIA] + ([CACCIA_EBAY] if ebay_mod.configurato() else [])
+    return [CACCIA, CACCIA_SUBITO] + ([CACCIA_EBAY] if ebay_mod.configurato() else [])
 
 
 def _caccia_giro(manuale: bool = False, caccia=None) -> dict:
@@ -1125,10 +1127,12 @@ def caccia_regole(regole: str = "") -> dict:
 
 
 def _caccia_stati() -> dict:
-    """Lo stato di Vinted, più quello di eBay (senza ripetere regole e orari, che sono gli stessi)."""
-    ebay = ({k: v for k, v in CACCIA_EBAY.stato().items() if k not in ("regole", "orari")} if ebay_mod.configurato()
+    """Lo stato di Vinted, più quelli di Subito e eBay (senza ripetere regole e orari, che sono gli stessi)."""
+    def corto(c):
+        return {k: v for k, v in c.stato().items() if k not in ("regole", "orari")}
+    ebay = (corto(CACCIA_EBAY) if ebay_mod.configurato()
             else {"attiva": False, "motivo": "mancano le chiavi eBay nelle Impostazioni"})
-    return {**CACCIA.stato(), "ebay": ebay}
+    return {**CACCIA.stato(), "subito": corto(CACCIA_SUBITO), "ebay": ebay}
 
 
 @mcp.tool()

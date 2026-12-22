@@ -82,7 +82,8 @@ per toglierlo `hub_link_togli(nome)`.
   quello che Ema chiede, risalva. Non guarda le foto: se Ema chiede "è un affare vero?", controlla tu con il Vinted MCP.
   Se Vinted blocca il server 3 giri di fila si ferma, lo scrive in cima al riepilogo delle 07:30 ("Non funziona")
   e riprova una pagina al giorno: quando Vinted lo accetta riparte da sola.
-  Dal 22/12 le stesse regole girano anche su eBay (API ufficiale, `ebay.py`): serve App ID e Cert ID nelle
+  Le stesse regole girano anche su Subito, tutta Italia (`subito.py`, prezzo senza spedizione, stato in
+  `caccia_stato()["subito"]`), e su eBay (API ufficiale, `ebay.py`): serve App ID e Cert ID nelle
   Impostazioni > Caccia agli affari; stato in `caccia_stato()["ebay"]`. Lì il prezzo è il totale con la spedizione.
 - **Allegati:** Postino apre gli allegati ricevuti (`read_attachment`: PDF, immagini, testo) e da una chat Claude Code sul
   PC può allegare file del PC a `send_email` (in base64), sempre dopo il sì di Ema.
