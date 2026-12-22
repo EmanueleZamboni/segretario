@@ -163,7 +163,39 @@ def main():
     st = c.stato()
     ok(st["attiva"] is False and "fermo" in st, st)
     ora["t"] = datetime(2026, 11, 19, 9, 1)
-    ok(not c.dovuto(), "ferma: niente giri automatici")
+    ok("bloccata_dal" in st and "2026" not in c.avviso() and "bloccato da Vinted" in c.avviso(), c.avviso())
+    ora["t"] = datetime(2026, 11, 19, 8, 59)
+    ok(not c.dovuto(), "ferma: prima del primo orario non riprova")
+    ora["t"] = datetime(2026, 11, 19, 9, 1)
+    ok(c.dovuto(), "ferma: un tentativo al giorno")
+    n_prima, dal = len(CHIAMATE), st["bloccata_dal"]
+    c.giro()
+    ok(len(CHIAMATE) - n_prima == 1 and not c.dovuto(), "il tentativo è una pagina sola")
+    ora["t"] = datetime(2026, 11, 19, 21, 1)
+    ok(not c.dovuto(), "ferma: niente secondo tentativo lo stesso giorno")
+    ok(c.stato()["bloccata_dal"] == dal and c.stato()["fermo"] == st["fermo"], "la data del primo blocco resta")
+    import server as srv
+    vecchia, srv.CACCIA = srv.CACCIA, c
+    ok("Non funziona" in srv._brief_testo() and "Caccia Vinted ferma" in srv._brief_testo(), "avviso nel riepilogo")
+    MODO["blocca"] = False
+    ora["t"] = datetime(2026, 11, 20, 9, 1)
+    ok(c.dovuto(), "il giorno dopo riprova")
+    c.giro()
+    ok(c.stato()["attiva"] and "fermo" not in c.stato() and c.avviso() is None, "sbloccata: riparte da sola")
+    ok("Non funziona" not in srv._brief_testo(), "niente avviso quando funziona")
+    srv.CACCIA = vecchia
+    ora["t"] = datetime(2026, 11, 21, 12, 0)
+    ok("nessun giro dal" in (c.avviso() or ""), "giri spariti: va detto")
+    MODO["blocca"] = True
+    for g in range(3):
+        c.giro(manuale=True)
+    ok(not c.dovuto(), "ferma di nuovo")
+    ora["t"] = datetime(2026, 11, 22, 8, 0)
+    primo = c.stato()["bloccata_dal"]
+    c.segna(bloccata_dal=None)  # un blocco cominciato prima che la data venisse salvata: si ricava dalla storia
+    c.giro(manuale=True)
+    ok(c.stato()["bloccata_dal"] == primo, c.stato()["bloccata_dal"])
+    ora["t"] = datetime(2026, 11, 22, 9, 1)
     c.riattiva()
     MODO["blocca"] = False
     ok(c.dovuto() and c.stato()["attiva"], "riattivata")
@@ -206,6 +238,22 @@ def main():
     ok("regole_errore" not in server.CACCIA.stato(), "salvare dal tool toglie l'errore")
     st = server.stato()["caccia_vinted"]
     ok(st["attiva"] is True and "ricerche" not in json.dumps(st), st)
+    # 9b. cambiare una ricerca non tocca le altre
+    prima = server.caccia_regole()
+    fatto = server.caccia_regole(cambia=json.dumps({"togli": ["nokia n91"], "metti": [{"cerca": "ccd-tr918", "max": 12},
+                                                                                {"cerca": "k810i", "max": 12}]}))
+    dopo = server.caccia_regole()
+    ok([x["cerca"] for x in dopo["ricerche"]] == ["ccd-tr918", "videocamera sony", "k810i"] and len(fatto["messe"]) == 2
+       and dopo["ricerche"][0] == {**prima["ricerche"][0], "max": 12.0} and dopo["ricerche"][1] == prima["ricerche"][1]
+       and {k: v for k, v in dopo.items() if k != "ricerche"} == {k: v for k, v in prima.items() if k != "ricerche"}, dopo)
+    for rotto in ({}, {"togli": ["mai vista"]}, {"metti": [{"max": 3}]}, {"metti": [{"cerca": "nuova"}]}, {"altro": 1}):
+        try:
+            server.caccia_regole(cambia=json.dumps(rotto))
+            ok(False, f"doveva rifiutare {rotto}")
+        except ValueError:
+            pass
+    ok(server.caccia_regole() == dopo, "un cambio rifiutato non deve toccare le regole")
+    server.caccia_regole(json.dumps(REGOLE))
     # 10. "sempre": la ricerca larga gira ogni volta, le altre a turno
     c2 = caccia.Caccia(DATA / "caccia2", lambda: ora["t"], FintoVinted)
     c2.salva_regole({"ricerche": [{"cerca": "videocamera sony", "max": 30, "deve": "sc55", "sempre": True},
