@@ -50,6 +50,7 @@ import oauth as oauth_mod
 import remoti
 import backup as backup_mod
 import caccia as caccia_mod
+import ebay as ebay_mod
 import drive as drive_mod
 
 DATA = Path(os.environ.get("SEGRETARIO_DATA", "/data"))
@@ -1035,15 +1036,22 @@ def notify(testo: str) -> dict:
 
 # ---------- Caccia agli affari su Vinted (sul server, 24/7; regole fisse in /data/caccia, niente IA) ----------
 CACCIA = caccia_mod.Caccia(DATA / "caccia", now)
+# eBay: stesse regole e stessi orari, API ufficiale. Spenta finché le due chiavi non sono nelle Impostazioni.
+CACCIA_EBAY = caccia_mod.Caccia(DATA / "caccia-ebay", now, ebay_mod.Ebay, nome="eBay", regole_di=CACCIA)
 
 
-def _caccia_giro(manuale: bool = False) -> dict:
+def _cacce() -> list:
+    return [CACCIA] + ([CACCIA_EBAY] if ebay_mod.configurato() else [])
+
+
+def _caccia_giro(manuale: bool = False, caccia=None) -> dict:
     """Un giro di caccia; se trova affari manda UN messaggio Telegram (Ema vuole un avviso solo quando c'è un affare)."""
-    out = CACCIA.giro(manuale)
+    caccia = caccia or CACCIA
+    out = caccia.giro(manuale)
     trovati = out.pop("lista", [])
     if trovati and bot is not None and bot.chat_id is not None:
         try:
-            bot.send(caccia_mod.messaggio(trovati), html=True)
+            bot.send(caccia_mod.messaggio(trovati, caccia.nome), html=True)
             out["messaggio"] = True
         except Exception as err:  # noqa: BLE001
             out["messaggio"] = f"non inviato: {err}"
@@ -1052,7 +1060,7 @@ def _caccia_giro(manuale: bool = False) -> dict:
         try:
             elenco = "; ".join(f"{a.get('nome') or a['titolo'][:40]} EUR {a['prezzo']:.0f} {a['url']}"
                                for a in caccia_mod.migliori(trovati))
-            diario_scrivi(f"Caccia Vinted sul server: {len(trovati)} affari mandati a Ema ({elenco})"[:495], origine="server")
+            diario_scrivi(f"Caccia {caccia.nome} sul server: {len(trovati)} affari mandati a Ema ({elenco})"[:495], origine="server")
         except Exception as err:  # noqa: BLE001
             log.warning("caccia: diario: %s", err)
     return out
@@ -1085,11 +1093,12 @@ def _caccia_loop() -> None:
             _caccia_regole_da_documento()
         except Exception as err:  # noqa: BLE001
             log.warning("caccia: documento regole: %s", err)
-        try:
-            if not BLOCCO.attivo and CACCIA.dovuto():
-                _caccia_giro()
-        except Exception as err:  # noqa: BLE001
-            log.warning("caccia: %s", err)
+        for c in _cacce():
+            try:
+                if not BLOCCO.attivo and c.dovuto():
+                    _caccia_giro(caccia=c)
+            except Exception as err:  # noqa: BLE001
+                log.warning("caccia %s: %s", c.nome, err)
         time.sleep(60)
 
 
@@ -1115,21 +1124,30 @@ def caccia_regole(regole: str = "") -> dict:
     return CACCIA.regole() or {"regole": "nessuna: la caccia è spenta finché non le scrivi"}
 
 
+def _caccia_stati() -> dict:
+    """Lo stato di Vinted, più quello di eBay (senza ripetere regole e orari, che sono gli stessi)."""
+    ebay = ({k: v for k, v in CACCIA_EBAY.stato().items() if k not in ("regole", "orari")} if ebay_mod.configurato()
+            else {"attiva": False, "motivo": "mancano le chiavi eBay nelle Impostazioni"})
+    return {**CACCIA.stato(), "ebay": ebay}
+
+
 @mcp.tool()
 def caccia_stato(avvia_ora: bool = False, riattiva: bool = False) -> dict:
     """Come va la caccia Vinted sul server: ultimo giro, esito (ok / bloccato da Vinted), affari trovati di recente.
     avvia_ora=True fa partire subito un giro in sottofondo (1-2 minuti; poi richiama caccia_stato per l'esito).
     riattiva=True la rimette in moto se si era fermata da sola dopo troppi blocchi di Vinted."""
     if riattiva:
-        CACCIA.riattiva()
+        for c in _cacce():
+            c.riattiva()
     if avvia_ora:
-        if CACCIA.in_corso:
-            return {"avviato": False, "motivo": "un giro è già in corso", **CACCIA.stato()}
+        if any(c.in_corso for c in _cacce()):
+            return {"avviato": False, "motivo": "un giro è già in corso", **_caccia_stati()}
         if not CACCIA.regole():
             raise ValueError("nessuna regola: prima caccia_regole")
-        threading.Thread(target=_caccia_giro, args=(True,), name="caccia", daemon=True).start()
+        for c in _cacce():
+            threading.Thread(target=_caccia_giro, args=(True, c), name=f"caccia-{c.nome}", daemon=True).start()
         return {"avviato": True, "nota": "richiama caccia_stato tra 2 minuti"}
-    return CACCIA.stato()
+    return _caccia_stati()
 
 
 # ---------- Instagram (DM del profilo @emazamboni, via il Worker del link manager) ----------
@@ -1623,7 +1641,13 @@ def _brief_testo() -> str:
             email = fonti.email_non_lette(db, t)
         except Exception as err:  # noqa: BLE001
             note.append(f"email non lette: {str(err)[:80]}")
-    return brief_mod.costruisci(t, MEMORIA, sess, props, reqs, calendario=calendario, email=email, note=note)
+    guasti: list[str] = []
+    try:
+        guasti += [a for a in (c.avviso() for c in _cacce()) if a]
+    except Exception as err:  # noqa: BLE001
+        note.append(f"caccia Vinted: stato non letto ({str(err)[:80]})")
+    return brief_mod.costruisci(t, MEMORIA, sess, props, reqs, calendario=calendario, email=email, note=note,
+                                 guasti=guasti)
 
 
 def _spesa_testo() -> str:
@@ -2048,7 +2072,7 @@ def make_bot(token: str) -> "telegram_bot.Telegram":
 CONFIG_KEYS = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GROQ_API_KEY", "OPENAI_API_KEY", "ROUTINE_FIRE_URL", "ROUTINE_FIRE_TOKEN",
                "LINKS_API_URL", "LINKS_STATS_KEY", "KEEP_MCP_URL", "KEEP_MCP_HOST", "BRIEF_ORA", "TELEGRAM_PROPOSTE",
                "CALENDAR_ICS_URL", "POSTINO_DB", "ANTHROPIC_API_KEY", "DRIVE_BACKUP_URL", "RISERVATO_KEY",
-               "GYMBRO_SYNC_TOKEN")
+               "GYMBRO_SYNC_TOKEN", "EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET")
 
 
 def load_config() -> dict:
@@ -2721,6 +2745,8 @@ MANAGER_KEYS = [
     ("LINKS_STATS_KEY", "Instagram", "Accende i messaggi Instagram: la chiave del tuo link manager (il contenuto del file STATS-KEY.txt nel repo links)", "password", "Instagram e link manager", "instagram"),
     ("LINKS_API_URL", "Indirizzo del link manager", "Di solito https://links-tracker.ezamboni96.workers.dev", "text", "Instagram e link manager", "link"),
     ("RISERVATO_KEY", "Area riservata STOSTUDIO", "Permette alle chat di creare i link privati di stostudio.it/riservato (e di vederli o disattivarli). La chiave sta nel file chiave-segretario.txt che Claude ti apre: copiala qui e salva", "password", "STOSTUDIO", "link"),
+    ("EBAY_CLIENT_ID", "Caccia eBay: App ID", "Accende la caccia su eBay, con le stesse ricerche di Vinted. Dove si trova: developer.ebay.com/my/keys > colonna Production > App ID (Client ID)", "text", "Caccia agli affari", "link"),
+    ("EBAY_CLIENT_SECRET", "Caccia eBay: Cert ID", "Nella stessa colonna Production: Cert ID (Client Secret)", "password", "Caccia agli affari", "link"),
     ("OPENAI_API_KEY", "Vocali: riserva OpenAI", "Usata solo se la chiave Groq manca", "password", "Avanzate", "mic"),
     ("ROUTINE_FIRE_URL", "Messaggi Telegram a Claude: indirizzo", "L'indirizzo /fire del task \"on demand\" su claude.ai: i messaggi che scrivi al bot vanno a Claude", "text", "Avanzate", "chat"),
     ("ROUTINE_FIRE_TOKEN", "Messaggi Telegram a Claude: token", "Dallo stesso dialogo del task", "password", "Avanzate", "chat"),
