@@ -190,6 +190,11 @@ def main():
     for g in range(3):
         c.giro(manuale=True)
     ok(not c.dovuto(), "ferma di nuovo")
+    ora["t"] = datetime(2026, 11, 22, 8, 0)
+    primo = c.stato()["bloccata_dal"]
+    c.segna(bloccata_dal=None)  # un blocco cominciato prima che la data venisse salvata: si ricava dalla storia
+    c.giro(manuale=True)
+    ok(c.stato()["bloccata_dal"] == primo, c.stato()["bloccata_dal"])
     ora["t"] = datetime(2026, 11, 22, 9, 1)
     c.riattiva()
     MODO["blocca"] = False

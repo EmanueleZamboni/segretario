@@ -451,7 +451,13 @@ class Caccia:
                 s.pop("fermo", None)
                 s.pop("bloccata_dal", None)
             else:
-                s.setdefault("bloccata_dal", t.strftime("%Y-%m-%d %H:%M"))
+                if not s.get("bloccata_dal"):  # il primo giro bloccato di questa serie, anche se è nella storia
+                    dal = t.strftime("%Y-%m-%d %H:%M")
+                    for g in reversed(s.get("storia") or []):
+                        if not g["esito"].startswith("bloccato"):
+                            break
+                        dal = g["quando"]
+                    s["bloccata_dal"] = dal
             if s["bloccati_di_fila"] >= FERMO_DOPO and not s.get("fermo"):
                 s["fermo"] = f"{self.nome} ha rifiutato il server {FERMO_DOPO} giri di fila: caccia ferma ({t:%Y-%m-%d %H:%M})"
             s["ultimo_giro"] = {"quando": t.strftime("%Y-%m-%d %H:%M"), "manuale": manuale, "esito": esito,
