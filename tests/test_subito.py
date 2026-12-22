@@ -20,10 +20,10 @@ import server  # noqa: E402
 import subito  # noqa: E402
 
 
-def voce(n, titolo, prezzo, lista=False):
+def voce(n, titolo, prezzo, lista=False, altri=()):
     v = {"values": [{"key": str(prezzo), "value": f"{prezzo} €"}]}
     return {"subject": titolo, "urls": {"default": f"https://www.subito.it/videocamere/x-bologna-{n}.htm"},
-            "features": [{"uri": "/price", **v}] if lista else {"/price": v},
+            "features": [{"uri": "/price", **v}] if lista else {"/price": v, **{k: {"values": [{"key": x}]} for k, x in altri}},
             "geo": {"town": {"value": "Imola"}, "city": {"shortName": "BO"}}, "advertiser": {"company": False}}
 
 
@@ -38,7 +38,11 @@ VOCI = [voce(1, "Sony CCD-TR918E Hi8", 40), voce(2, "Sony CCD-TR918 Hi8", 90, li
 def main():
     a = {x["id"]: x for x in subito.annunci(pagina(VOCI))}
     assert set(a) == {1, 2} and a[1]["prezzo"] == 40 and a[2]["prezzo"] == 90, a
-    assert a[1]["nota"] == "Imola (BO), shipping not included" and subito.annunci(pagina([])) == []
+    assert a[1]["nota"] == "Imola (BO), pickup only" and subito.annunci(pagina([])) == []
+    s = [("/item_shippable", "1"), ("/item_shipping_buyer_protection_cost", "2,20")]
+    b = subito.annunci(pagina([voce(4, "x", 40, altri=s + [("/item_shipping_cost_tuttosubito", "0,99")]), voce(5, "x", 40, altri=s)]))
+    assert b[0]["prezzo"] == 43.19 and "shipping included" in b[0]["nota"], b
+    assert b[1]["prezzo"] == 40 and "check the page" in b[1]["nota"], b
     try:
         subito.annunci("<html>altro</html>")
         raise SystemExit("una pagina senza dati è un blocco")

@@ -1,8 +1,8 @@
 """Subito.it per la caccia agli affari: una pagina di ricerca per termine, tutta Italia, dal più recente.
 
 `Subito.cerca()` ha la stessa forma di `caccia.Vinted.cerca()`. Si presenta per quello che è (nessun finto browser) e, se
-Subito rifiuta (403, 429 o pagina senza dati), il giro si ferma. Il prezzo è quello dell'annuncio: la spedizione, o il
-ritiro a mano, non è compresa, e il messaggio lo dice insieme al comune."""
+Subito rifiuta (403, 429 o pagina senza dati), il giro si ferma. Il prezzo è il TOTALE con spedizione e protezione
+acquisti; se l'annuncio non si spedisce è il prezzo del ritiro a mano, e il messaggio lo dice con il comune."""
 
 from __future__ import annotations
 
@@ -54,14 +54,26 @@ class Subito:
         return annunci(self._apri(CERCA_URL + "?" + urllib.parse.urlencode(q)))
 
 
-def _prezzo(o: dict) -> float:
+def _campo(o: dict, nome: str) -> float | None:
+    """Un numero dalle caratteristiche dell'annuncio ("55,20" compreso); None se non c'è."""
     f = o.get("features")
-    x = f.get("/price") if isinstance(f, dict) else next(
-        (y for y in f or [] if isinstance(y, dict) and y.get("uri") == "/price"), None)
+    x = f.get(nome) if isinstance(f, dict) else next(
+        (y for y in f or [] if isinstance(y, dict) and y.get("uri") == nome), None)
     try:
-        return float(x["values"][0]["key"])
+        return float(str(x["values"][0]["key"]).replace(",", "."))
     except (KeyError, IndexError, TypeError, ValueError):
-        return 0.0
+        return None
+
+
+def _totale(o: dict, prezzo: float) -> tuple[float, str]:
+    if not _campo(o, "/item_shippable"):
+        return prezzo, "pickup only"
+    spedizione = _campo(o, "/item_shipping_cost_tuttosubito")
+    if spedizione is None:
+        spedizione = _campo(o, "/item_shipping_cost")
+    if spedizione is None:
+        return prezzo, "+ shipping, check the page"
+    return round(prezzo + spedizione + (_campo(o, "/item_shipping_buyer_protection_cost") or 0), 2), "shipping included"
 
 
 def _voci(o):
@@ -82,7 +94,7 @@ def annunci(pagina: str) -> list[dict]:
         raise Bloccato(f"pagina senza annunci ({len(pagina)} caratteri)")
     out = {}
     for o in _voci(json.loads(m.group(1))):
-        url, prezzo = o["urls"]["default"], _prezzo(o)
+        url, prezzo = o["urls"]["default"], _campo(o, "/price") or 0
         n = NUMERO_RE.search(url)
         if not n or prezzo <= 0 or not url.startswith("https://www.subito.it/"):
             continue
@@ -90,7 +102,8 @@ def annunci(pagina: str) -> list[dict]:
         posto = (geo.get("town") or {}).get("value") or (geo.get("city") or {}).get("value") or ""
         sigla = (geo.get("city") or {}).get("shortName") or ""
         dove = f"{posto} ({sigla})" if posto and sigla else posto or sigla
+        prezzo, spedizione = _totale(o, prezzo)
         out[int(n.group(1))] = {"id": int(n.group(1)), "titolo": str(o["subject"]).strip(), "prezzo": prezzo, "marca": "",
                                 "condizione": "", "url": url, "negozio": bool((o.get("advertiser") or {}).get("company")),
-                                "nota": ", ".join(x for x in (dove, "shipping not included") if x)}
+                                "nota": ", ".join(x for x in (dove, spedizione) if x)}
     return list(out.values())
