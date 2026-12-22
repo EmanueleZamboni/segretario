@@ -78,7 +78,8 @@ per toglierlo `hub_link_togli(nome)`.
 - **Caccia Vinted sul server** (17/11, progetto "Caccia Vinted"): 3 giri al giorno (08, 14, 20) anche a PC spento,
   regole fisse senza IA (modello nel titolo + prezzo massimo, o metà del prezzo tipico per la lista della spesa).
   Telegram solo quando trova qualcosa. `caccia_stato()` = ultimo giro ed esito (`avvia_ora=True` per un giro subito);
-  `caccia_regole()` = le regole (JSON), anche come documento "regole" del progetto. Per cambiarle: leggi, cambia solo
+  `caccia_regole()` = le regole (JSON), anche come documento "regole" del progetto. Per cambiarne poche:
+  `caccia_regole(cambia=...)`, che non tocca le altre; `regole` le sostituisce TUTTE. Cambia solo
   quello che Ema chiede, risalva. Non guarda le foto: se Ema chiede "è un affare vero?", controlla tu con il Vinted MCP.
   Se Vinted blocca il server 3 giri di fila si ferma, lo scrive in cima al riepilogo delle 07:30 ("Non funziona")
   e riprova una pagina al giorno: quando Vinted lo accetta riparte da sola.

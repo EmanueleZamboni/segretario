@@ -238,6 +238,22 @@ def main():
     ok("regole_errore" not in server.CACCIA.stato(), "salvare dal tool toglie l'errore")
     st = server.stato()["caccia_vinted"]
     ok(st["attiva"] is True and "ricerche" not in json.dumps(st), st)
+    # 9b. cambiare una ricerca non tocca le altre
+    prima = server.caccia_regole()
+    fatto = server.caccia_regole(cambia=json.dumps({"togli": ["nokia n91"], "metti": [{"cerca": "ccd-tr918", "max": 12},
+                                                                                {"cerca": "k810i", "max": 12}]}))
+    dopo = server.caccia_regole()
+    ok([x["cerca"] for x in dopo["ricerche"]] == ["ccd-tr918", "videocamera sony", "k810i"] and len(fatto["messe"]) == 2
+       and dopo["ricerche"][0] == {**prima["ricerche"][0], "max": 12.0} and dopo["ricerche"][1] == prima["ricerche"][1]
+       and {k: v for k, v in dopo.items() if k != "ricerche"} == {k: v for k, v in prima.items() if k != "ricerche"}, dopo)
+    for rotto in ({}, {"togli": ["mai vista"]}, {"metti": [{"max": 3}]}, {"metti": [{"cerca": "nuova"}]}, {"altro": 1}):
+        try:
+            server.caccia_regole(cambia=json.dumps(rotto))
+            ok(False, f"doveva rifiutare {rotto}")
+        except ValueError:
+            pass
+    ok(server.caccia_regole() == dopo, "un cambio rifiutato non deve toccare le regole")
+    server.caccia_regole(json.dumps(REGOLE))
     # 10. "sempre": la ricerca larga gira ogni volta, le altre a turno
     c2 = caccia.Caccia(DATA / "caccia2", lambda: ora["t"], FintoVinted)
     c2.salva_regole({"ricerche": [{"cerca": "videocamera sony", "max": 30, "deve": "sc55", "sempre": True},

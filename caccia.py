@@ -247,6 +247,29 @@ def controlla_regole(r: dict) -> dict:
     return out
 
 
+def cambia_ricerche(regole: dict, diff: dict) -> dict:
+    """Aggiunge, aggiorna o toglie singole ricerche (chiave: `cerca`) lasciando stare le altre. Riscrivere ogni volta
+    tutte le regole ne ha già perse alcune: una chat ripartiva da una copia vecchia (21/12)."""
+    if not isinstance(diff, dict) or not set(diff) <= {"togli", "metti"} or not (diff.get("togli") or diff.get("metti")):
+        raise ValueError('`cambia` vuole {"togli": [nomi], "metti": [ricerche]}')
+    ric = [dict(x) for x in regole.get("ricerche") or []]
+    ci_sono = {x["cerca"] for x in ric}
+    togli = {str(n).strip() for n in diff.get("togli") or []}
+    if togli - ci_sono:
+        raise ValueError(f"non ci sono ricerche chiamate: {', '.join(sorted(togli - ci_sono))}")
+    ric = [x for x in ric if x["cerca"] not in togli]
+    for m in diff.get("metti") or []:
+        nome = str(m.get("cerca", "")).strip() if isinstance(m, dict) else ""
+        if not nome:
+            raise ValueError("ogni ricerca in 'metti' vuole 'cerca'")
+        vecchia = next((x for x in ric if x["cerca"] == nome), None)
+        if vecchia:
+            vecchia.update(m, cerca=nome)
+        else:
+            ric.append({**m, "cerca": nome})
+    return {**regole, "ricerche": ric}
+
+
 def _deve(ric: dict) -> re.Pattern:
     if ric.get("deve"):
         return re.compile(ric["deve"], re.I)

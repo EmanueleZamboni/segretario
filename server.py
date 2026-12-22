@@ -1105,7 +1105,7 @@ def _caccia_loop() -> None:
 
 
 @mcp.tool()
-def caccia_regole(regole: str = "") -> dict:
+def caccia_regole(regole: str = "", cambia: str = "") -> dict:
     """La caccia agli affari su Vinted che gira sul server (due volte al giorno, anche a PC spento). Senza argomenti
     restituisce le regole attuali. Con `regole` (JSON) le SOSTITUISCE tutte: {"ricerche": [{"cerca": "ccd-tr918",
     "max": 80, "deve": "regex sul titolo (facoltativo)", "gruppo": "camere|synth|telefoni|lista"}, {"cerca": "nokia n91",
@@ -1113,8 +1113,21 @@ def caccia_regole(regole: str = "") -> dict:
     "gia_visti": [id...]}. max = prezzo massimo in euro; mediana = frazione del prezzo tipico di quella ricerca;
     "sempre": true = cercata a ogni giro (ricerche larghe, max 8), le altre a turno; "accessori": true = non scartare
     batterie/cavi/custodie (quando l'accessorio è la cosa cercata).
-    Leggi prima quelle attuali e cambia solo quello che Ema chiede. Le stesse regole si possono anche salvare come
+    Per cambiare UNA o poche ricerche usa `cambia` (JSON), che non tocca le altre: {"togli": ["sony ericsson c905"],
+    "metti": [{"cerca": "sony ericsson k800i", "max": 12, "deve": "k800i?\\b", "gruppo": "telefoni"}]}. Una ricerca
+    "metti" con lo stesso `cerca` di una esistente la aggiorna nei soli campi scritti. Le stesse regole si possono anche salvare come
     documento "regole" del progetto "Caccia Vinted" (documento_salva): il server le prende entro un minuto."""
+    if regole.strip() and cambia.strip():
+        raise ValueError("o `regole` (sostituisce tutto) o `cambia` (solo alcune ricerche), non tutti e due")
+    if cambia.strip():
+        try:
+            diff = json.loads(cambia)
+        except ValueError as err:
+            raise ValueError(f"JSON non valido: {err}") from None
+        r = CACCIA.salva_regole(caccia_mod.cambia_ricerche(CACCIA.regole() or {}, diff))
+        CACCIA.segna(regole_da=f"caccia_regole (cambia), {now():%Y-%m-%d %H:%M}", regole_errore=None)
+        return {"salvate": True, "ricerche": len(r["ricerche"]), "tolte": diff.get("togli") or [],
+                "messe": [x for x in r["ricerche"] if x["cerca"] in {str(m["cerca"]).strip() for m in diff.get("metti") or []}]}
     if regole.strip():
         try:
             nuove = json.loads(regole)
