@@ -340,10 +340,14 @@ def da_segnare(trovati: list[dict], mandati: list[dict]) -> list[dict]:
 # ------------------------------------------------------------------ stato e giro
 
 class Caccia:
-    def __init__(self, cartella: Path, adesso: Callable[[], datetime], vinted_factory: Callable[[], Vinted] = Vinted):
+    def __init__(self, cartella: Path, adesso: Callable[[], datetime], vinted_factory: Callable[[], Vinted] = Vinted,
+                 nome: str = "Vinted", regole_di: Caccia | None = None):
+        """`regole_di`: un'altra caccia di cui usare le regole (eBay usa quelle di Vinted; stato e visti restano suoi)."""
         self.dir = cartella
         self.adesso = adesso
         self.vinted_factory = vinted_factory
+        self.nome = nome
+        self.regole_di = regole_di
         self.in_corso = False
 
     # file
@@ -360,6 +364,8 @@ class Caccia:
         tmp.replace(self.dir / nome)
 
     def regole(self) -> dict | None:
+        if self.regole_di:
+            return self.regole_di.regole()
         r = self._leggi("regole.json", None)
         return r if isinstance(r, dict) and r.get("ricerche") else None
 
@@ -419,7 +425,7 @@ class Caccia:
                 try:
                     pagina = v.cerca(x["cerca"], x.get("max"))
                 except Bloccato as e:
-                    esito = f"bloccato da Vinted ({e})"
+                    esito = f"bloccato da {self.nome} ({e})"
                     break
                 except Exception as e:  # noqa: BLE001  una ricerca rotta non ferma le altre
                     esito = f"errore su '{x['cerca']}': {str(e)[:120]}"
@@ -447,7 +453,7 @@ class Caccia:
             else:
                 s.setdefault("bloccata_dal", t.strftime("%Y-%m-%d %H:%M"))
             if s["bloccati_di_fila"] >= FERMO_DOPO and not s.get("fermo"):
-                s["fermo"] = f"Vinted ha rifiutato il server {FERMO_DOPO} giri di fila: caccia ferma ({t:%Y-%m-%d %H:%M})"
+                s["fermo"] = f"{self.nome} ha rifiutato il server {FERMO_DOPO} giri di fila: caccia ferma ({t:%Y-%m-%d %H:%M})"
             s["ultimo_giro"] = {"quando": t.strftime("%Y-%m-%d %H:%M"), "manuale": manuale, "esito": esito,
                                 "cercati": cercati, "di": len(turno), "annunci_letti": letti, "trovati": len(trovati),
                                 "buoni_in_tutto": tutti}
@@ -475,11 +481,11 @@ class Caccia:
         if g["esito"].startswith("bloccato"):
             dal = datetime.strptime(s.get("bloccata_dal") or g["quando"], "%Y-%m-%d %H:%M")
             come = "riprovo una volta al giorno" if s.get("fermo") else "riprovo al prossimo giro"
-            return f"Caccia Vinted ferma dal {dal:%d/%m alle %H:%M}: Vinted blocca il server ({come})."
+            return f"Caccia {self.nome} ferma dal {dal:%d/%m alle %H:%M}: {g['esito'][:110]}. Intanto {come}."
         if g["esito"] != "ok" and not g.get("annunci_letti"):
-            return f"Caccia Vinted: l'ultimo giro ({quando:%d/%m %H:%M}) non ha letto niente. {g['esito'][:100]}"
+            return f"Caccia {self.nome}: l'ultimo giro ({quando:%d/%m %H:%M}) non ha letto niente. {g['esito'][:100]}"
         if self.adesso().replace(tzinfo=None) - quando > timedelta(hours=26):
-            return f"Caccia Vinted: nessun giro dal {quando:%d/%m alle %H:%M}, qualcosa non va."
+            return f"Caccia {self.nome}: nessun giro dal {quando:%d/%m alle %H:%M}, qualcosa non va."
         return None
 
     def segna(self, **campi) -> None:
@@ -503,22 +509,22 @@ def _euro(x: float) -> str:
     return f"€{x:.0f}" if float(x).is_integer() else f"€{x:.2f}"
 
 
-def messaggio(trovati: list[dict]) -> str:
+def messaggio(trovati: list[dict], dove: str = "Vinted") -> str:
     """Il messaggio Telegram per Ema (HTML, inglese semplice): solo i migliori, il più conveniente in cima, nessun
     "+N more". Per ognuno: il modello in grassetto, prezzo e valore solito, il titolo del venditore, un link corto."""
     from html import escape
     top = migliori(trovati)
-    righe = [f"<b>Vinted: {len(top)} good find{'s' if len(top) != 1 else ''}</b> (best deal first)"]
+    righe = [f"<b>{dove}: {len(top)} good find{'s' if len(top) != 1 else ''}</b> (best deal first)"]
     for i, a in enumerate(top, 1):
         nome = escape(str(a.get("nome") or a["titolo"]))
         prezzo = _euro(a["prezzo"])
         if a.get("tipico"):
             prezzo += f" · usually ~{_euro(round(a['tipico']))}"
         extra = [x for x in ("from your shopping list" if a.get("gruppo") == "lista" else "",
-                             "shop" if a.get("negozio") else "") if x]
+                             "shop" if a.get("negozio") else "", a.get("nota", "")) if x]
         if extra:
             prezzo += " · " + ", ".join(extra)
         righe.append(f"\n{i}. <b>{nome}</b>\n{prezzo}\n<i>{escape(a['titolo'][:70])}</i>\n"
-                     f"<a href=\"{escape(a['url'], quote=True)}\">Open on Vinted</a>")
+                     f"<a href=\"{escape(a['url'], quote=True)}\">Open on {dove}</a>")
     righe.append("\n<i>Picked by model name and price only: check photos and condition before buying.</i>")
     return "\n".join(righe)

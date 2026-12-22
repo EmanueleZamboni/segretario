@@ -163,7 +163,7 @@ def main():
     st = c.stato()
     ok(st["attiva"] is False and "fermo" in st, st)
     ora["t"] = datetime(2026, 11, 19, 9, 1)
-    ok("bloccata_dal" in st and "2026" not in c.avviso() and "blocca il server" in c.avviso(), c.avviso())
+    ok("bloccata_dal" in st and "2026" not in c.avviso() and "bloccato da Vinted" in c.avviso(), c.avviso())
     ora["t"] = datetime(2026, 11, 19, 8, 59)
     ok(not c.dovuto(), "ferma: prima del primo orario non riprova")
     ora["t"] = datetime(2026, 11, 19, 9, 1)
